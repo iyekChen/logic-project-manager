@@ -181,17 +181,21 @@ export const logicAdapter: DawAdapter = {
     return kind === "folder" ? listPackages(folderPath).length : null;
   },
 
+  // 项目文件夹或 Alternatives 读不到时抛出：视图据此显示出错页，而不是看起来像没有 Alternative。
+  // 文件夹读得到、但里面没有 .logicx 时照旧返回 []。
   listSets({ folderPath, kind }) {
-    const packagePath = kind === "package" ? folderPath : findPackage(folderPath);
+    let packagePath: string | null;
+    if (kind === "package") {
+      packagePath = folderPath;
+    } else {
+      // findPackage 读不到文件夹时也返回 null，和「没有 .logicx」分不开，所以先单独读一次：读不到就抛出。
+      fs.readdirSync(folderPath);
+      packagePath = findPackage(folderPath);
+    }
     if (!packagePath) return [];
 
     const alternativesPath = path.join(packagePath, "Alternatives");
-    let entries: string[];
-    try {
-      entries = fs.readdirSync(alternativesPath);
-    } catch {
-      return [];
-    }
+    const entries = fs.readdirSync(alternativesPath);
 
     const { names, active } = readProjectInformation(packagePath);
     const sets: DawSet[] = [];

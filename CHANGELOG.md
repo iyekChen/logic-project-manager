@@ -1,5 +1,14 @@
 # Logic Project Manager Changelog
 
+## [Error Handling Fixes] - {PR_MERGE_DATE}
+
+### 🐞 Fixes
+
+- **Tracklist**: Fixed the list changing when saving a track number or role failed. It now stays as it was, Edit Info stays open, and the error is shown
+- **Remove from Collection**: Fixed the project leaving the collection when removing it from the Tracklist failed
+- **Put Back from Trash**: Fixed notes and lyrics showing as restored when the Notes / Lyrics folder couldn't be found. They're restored once the folder is available
+- **Alternatives**: Fixed an unreadable project folder showing as an empty list. It now shows what went wrong, with Retry
+
 ## [Initial Version] - 2026-11-30
 
 - Search, sort, group, and pin your Logic Pro projects, with Detail and Overview views and Stage, Genre, and Year filters

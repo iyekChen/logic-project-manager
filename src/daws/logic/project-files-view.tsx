@@ -179,7 +179,14 @@ export function ProjectFilesView({ project }: { project: Project }) {
 
         const items: ProjectFile[] = [];
         for (const packagePath of listPackages(project.folderPath)) {
-          const sets = logicAdapter.listSets({ folderPath: packagePath, kind: "package" });
+          let sets: DawSet[];
+          try {
+            sets = logicAdapter.listSets({ folderPath: packagePath, kind: "package" });
+          } catch (error) {
+            // 这个包的 Alternatives 读不到：当成没有 Alternative，不影响同文件夹里的其他工程文件。
+            console.error(`${LOG_PREFIX} Failed to list alternatives: ${packagePath}`, error);
+            sets = [];
+          }
           const active = sets.find((set) => set.active) ?? null;
           let metadata = EMPTY_METADATA;
           if (active) {
