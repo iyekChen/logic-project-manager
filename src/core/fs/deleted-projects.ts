@@ -183,7 +183,8 @@ export async function restorePutBackProjects(projects: Project[]): Promise<Resto
     }
 
     if (pendingDocs.length > 0) {
-      if (!result.docsPending.includes(project.title)) result.docsPending.push(project.title);
+      // 只在第一次放回时提示：之后每次加载都会重试，列表随文件变化频繁重载，每次都报会一直弹。
+      if (!record.dataRestored && !result.docsPending.includes(project.title)) result.docsPending.push(project.title);
       // 数据已还原、清空，下次重试只处理文档，不会把用户之后的改动改回去。
       pending.push({ ...record, dataRestored: true, metadata: null, orders: {}, roles: {}, docs: pendingDocs });
     }
