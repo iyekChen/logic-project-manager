@@ -11,6 +11,7 @@ import {
   confirmAlert,
   environment,
   open,
+  openExtensionPreferences,
   showToast,
   useNavigation,
 } from "@raycast/api";
@@ -46,7 +47,8 @@ import { findLatestProjectBounce } from "@/core/projects/bounces";
 import { displayDoc, readDocFile, stripFrontmatter } from "@/core/docs/docs";
 import { docPlaceholder } from "@/core/docs/doc-actions";
 import { addProjectsToCollection, getAllProjectMetadata, saveProjectMetadata } from "@/core/metadata/project-metadata";
-import { showFailure } from "@/core/ui/shared/toast";
+import { errorMessage, showFailure } from "@/core/ui/shared/toast";
+import { listEmptyState } from "@/core/ui/shared/list-empty-state";
 import { saveThenApply } from "./save-then-apply";
 import { copyLatestBounce, playProjectBounce } from "@/core/ui/shared/bounce-actions";
 import { onFinderRenames } from "@/core/fs/finder-sync";
@@ -111,6 +113,9 @@ export function CollectionPanel({
   const [roles, setRoles] = useState<RoleMap>({});
   const [infos, setInfos] = useState<Record<string, TrackInfo>>({});
   const [loading, setLoading] = useState(true);
+  // 轨号表或角色读不到的原因：列表为空时据此显示出错页面，而不是看起来像空合集。
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadToken, setReloadToken] = useState(0);
   // 默认 Overview；只有记过 Detail 才进 Detail。
   const { showDetail, toggleDetail, detailDoc, toggleDetailDoc } = useDetailView({
     viewModeKey: VIEW_MODE_STORAGE_KEY,
@@ -144,19 +149,34 @@ export function CollectionPanel({
   );
 
   // 轨号表和角色只跟合集有关：和曲目分析分开，改笔记、改标签时不必重读这两张表。
+  // 读完之前不画列表：否则曲目会先全在 Unsorted、没有轨号，读完再跳进 Tracklist。
   useEffect(() => {
     let cancelled = false;
     void (async () => {
-      const [trackMap, roleMap] = await Promise.all([getTrackMap(collection.id), getRoleMap(collection.id)]);
-      if (cancelled) return;
-      setMap(trackMap);
-      setRoles(roleMap);
-      setLoading(false);
+      try {
+        const [trackMap, roleMap] = await Promise.all([getTrackMap(collection.id), getRoleMap(collection.id)]);
+        if (cancelled) return;
+        setMap(trackMap);
+        setRoles(roleMap);
+        setLoadError(null);
+      } catch (error) {
+        if (cancelled) return;
+        setLoadError(errorMessage(error));
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
     })();
     return () => {
       cancelled = true;
     };
-  }, [collection.id]);
+  }, [collection.id, reloadToken]);
+
+  // 出错页面上的 Retry：重读期间显示加载，读完再收起。
+  function retryLoad() {
+    setLoadError(null);
+    setLoading(true);
+    setReloadToken((n) => n + 1);
+  }
 
   // 曲目分析：只在影响分析结果的字段变化时重跑（见 trackInfoSignature），改笔记、改标签不再重跑。
   // 重跑时不清空已有结果，也不重新打开加载状态，避免列表闪一下。
@@ -640,6 +660,9 @@ export function CollectionPanel({
       />
     ) : null;
 
+  // 读不到轨号表时曲目会全落在 Unsorted、没有轨号：这时显示出错页面，不画这个错的样子。
+  const emptyState = listEmptyState(loading, loadError === null ? members.length : 0, loadError);
+
   return (
     <List
       navigationTitle={collection.name}
@@ -676,7 +699,21 @@ export function CollectionPanel({
         </List.Dropdown>
       }
     >
-      {tracked.length === 0 && unsorted.length === 0 ? (
+      {emptyState === "error" && (
+        <List.EmptyView
+          icon={{ source: Icon.ExclamationMark, tintColor: Color.Red }}
+          title={strings.loadCollectionFailed}
+          description={loadError ?? undefined}
+          actions={
+            <ActionPanel>
+              <Action title={strings.retry} icon={Icon.ArrowClockwise} onAction={retryLoad} />
+              <Action title={strings.openExtensionPreferences} icon={Icon.Gear} onAction={openExtensionPreferences} />
+              {renderBackToProjects()}
+            </ActionPanel>
+          }
+        />
+      )}
+      {emptyState === "empty" && (
         <List.EmptyView
           title={strings.noCategories}
           actions={
@@ -686,7 +723,8 @@ export function CollectionPanel({
             </ActionPanel>
           }
         />
-      ) : (
+      )}
+      {emptyState === "list" && (
         <>
           {tracked.length > 0 && (
             <List.Section title={tracklistTitle} subtitle={analyzingSubtitle}>

@@ -16,6 +16,7 @@
 - **Not This Project**: Fixed a failed save still moving the bounce to Unmatched Bounces
 - **Bounces**: Fixed an unreadable project folder showing as No Bounces Found. It now shows what went wrong, with Retry
 - **Edit Info**: Fixed the form staying open after a rename whose tags couldn't be moved, where saving again could overwrite the tags you just set
+- **Collections**: Fixed tracks jumping from Unsorted into the Tracklist, and pinned collections jumping into Pinned, right after opening
 
 ## [Initial Version] - 2026-11-30
 

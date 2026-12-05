@@ -84,9 +84,17 @@ export function CollectionList({
   // 推入时拿到的是快照；合集面板里的改动会通过 onProjectsChanged 回传到这里。
   const [projects, setProjects] = useState<Project[]>(initialProjects);
   const [pinnedIds, setPinnedIds] = useState<string[]>([]);
+  // 置顶读完之前不画分区：否则置顶的合集先排在 Collections，读完再跳到 Pinned。
+  const [pinsLoaded, setPinsLoaded] = useState(false);
 
   useEffect(() => {
-    void getPinnedCollections().then(setPinnedIds);
+    void getPinnedCollections()
+      .then(setPinnedIds)
+      .catch((error: unknown) => {
+        // 置顶读失败不挡整页：照常列出全部合集。
+        void showFailure(strings.loadPinsFailed, error);
+      })
+      .finally(() => setPinsLoaded(true));
   }, []);
 
   async function reloadCollections() {
@@ -266,25 +274,30 @@ export function CollectionList({
   };
 
   return (
-    <List navigationTitle={strings.browseCollections} searchBarPlaceholder={strings.searchCollections}>
-      {collections.length === 0 ? (
-        <List.EmptyView title={strings.noCategories} actions={<ActionPanel>{createAction}</ActionPanel>} />
-      ) : (
-        <>
-          {pinnedCollections.length > 0 && (
-            <List.Section title={strings.pinned}>
-              {pinnedCollections.map((c, index) =>
-                renderItem(c, { isPinned: true, index, total: pinnedCollections.length }),
+    <List
+      navigationTitle={strings.browseCollections}
+      searchBarPlaceholder={strings.searchCollections}
+      isLoading={!pinsLoaded}
+    >
+      {pinsLoaded &&
+        (collections.length === 0 ? (
+          <List.EmptyView title={strings.noCategories} actions={<ActionPanel>{createAction}</ActionPanel>} />
+        ) : (
+          <>
+            {pinnedCollections.length > 0 && (
+              <List.Section title={strings.pinned}>
+                {pinnedCollections.map((c, index) =>
+                  renderItem(c, { isPinned: true, index, total: pinnedCollections.length }),
+                )}
+              </List.Section>
+            )}
+            <List.Section title={strings.collections}>
+              {unpinnedCollections.map((c) =>
+                renderItem(c, { isPinned: false, index: 0, total: unpinnedCollections.length }),
               )}
             </List.Section>
-          )}
-          <List.Section title={strings.collections}>
-            {unpinnedCollections.map((c) =>
-              renderItem(c, { isPinned: false, index: 0, total: unpinnedCollections.length }),
-            )}
-          </List.Section>
-        </>
-      )}
+          </>
+        ))}
     </List>
   );
 }
