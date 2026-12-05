@@ -28,6 +28,7 @@ import { removeTrackMap } from "@/core/metadata/collection-order";
 import { removeRoleMap } from "@/core/metadata/collection-roles";
 import { sameName } from "@/core/ui/collections/tracklist";
 import { CollectionPanel } from "@/core/ui/collections/tracklist-view";
+import { showFailure } from "@/core/ui/shared/toast";
 
 function CollectionNameForm(props: {
   title: string;
@@ -113,7 +114,12 @@ export function CollectionList({
       id = `${base}-${n}`;
     }
     const option: TaxonomyOption = { id, name };
-    await collectionTaxonomy.save([...current, option]);
+    try {
+      await collectionTaxonomy.save([...current, option]);
+    } catch (error) {
+      await showFailure(strings.saveFailed, error);
+      return false;
+    }
     await reloadCollections();
     await showToast({ style: Toast.Style.Success, title: strings.collectionCreated });
     return true;
@@ -125,7 +131,12 @@ export function CollectionList({
       await showToast({ style: Toast.Style.Failure, title: strings.collectionNameExists });
       return false;
     }
-    await collectionTaxonomy.save(current.map((o) => (o.id === id ? { ...o, name } : o)));
+    try {
+      await collectionTaxonomy.save(current.map((o) => (o.id === id ? { ...o, name } : o)));
+    } catch (error) {
+      await showFailure(strings.saveFailed, error);
+      return false;
+    }
     await reloadCollections();
     await showToast({ style: Toast.Style.Success, title: strings.collectionRenamed });
     return true;
@@ -140,13 +151,18 @@ export function CollectionList({
     });
     if (!confirmed) return;
     const current = await collectionTaxonomy.get();
-    await collectionTaxonomy.save(current.filter((o) => o.id !== c.id));
+    try {
+      await collectionTaxonomy.save(current.filter((o) => o.id !== c.id));
 
-    // 清理与该合集 id 关联的残留数据，避免重建同名合集（slug 得出同 id）时旧状态复活。
-    await removeCollectionEverywhere(c.id);
-    await removeTrackMap(c.id);
-    await removeRoleMap(c.id);
-    setPinnedIds(await removePinnedCollection(c.id));
+      // 清理与该合集 id 关联的残留数据，避免重建同名合集（slug 得出同 id）时旧状态复活。
+      await removeCollectionEverywhere(c.id);
+      await removeTrackMap(c.id);
+      await removeRoleMap(c.id);
+      setPinnedIds(await removePinnedCollection(c.id));
+    } catch (error) {
+      await showFailure(strings.saveFailed, error);
+      return;
+    }
 
     await reloadCollections();
     await showToast({ style: Toast.Style.Success, title: strings.collectionDeleted });

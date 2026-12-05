@@ -7,6 +7,7 @@ import { deleteProjectMetadata, getAllProjectMetadata } from "@/core/metadata/pr
 import { removeProjectFromAllOrders } from "@/core/metadata/collection-order";
 import { removeProjectFromAllRoles } from "@/core/metadata/collection-roles";
 import { archiveDeletedProject } from "@/core/fs/deleted-projects";
+import { showFailure } from "@/core/ui/shared/toast";
 
 const settings = getSettings();
 const PROJECTS_ROOT = settings.projectsFolder;
@@ -43,11 +44,18 @@ export function CleanUpRemovedProjects() {
   // 与 Move to Trash 的清理顺序一致：归档（含笔记）→ 清元数据 → 清轨号 → 清角色。
   // 文件夹已不在、拿不到创建时间/inode，用 0 占位；无权限场景本就无法走废纸篓放回，笔记仍保留在 Deleted Projects/。
   async function cleanUp(ids: string[]) {
-    for (const id of ids) {
-      await archiveDeletedProject({ id, title: id, createdAt: 0 });
-      await deleteProjectMetadata(id);
-      await removeProjectFromAllOrders(id);
-      await removeProjectFromAllRoles(id);
+    try {
+      for (const id of ids) {
+        await archiveDeletedProject({ id, title: id, createdAt: 0 });
+        await deleteProjectMetadata(id);
+        await removeProjectFromAllOrders(id);
+        await removeProjectFromAllRoles(id);
+      }
+    } catch (error) {
+      // 中途失败：照样重载，让列表显示已经清掉的部分，不报成功。
+      await showFailure(strings.saveFailed, error);
+      await reload();
+      return;
     }
     await reload();
     await showToast({ style: Toast.Style.Success, title: strings.cleanedUp, message: String(ids.length) });

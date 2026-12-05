@@ -8,6 +8,7 @@ import {
   Alert,
   Color,
   confirmAlert,
+  openExtensionPreferences,
   showToast,
   Toast,
   trash,
@@ -35,7 +36,8 @@ import {
 import type { BounceWithSource } from "@/core/projects/bounces";
 import { addExcludedSharedBounce, setExternalBounces } from "@/core/metadata/project-metadata";
 import { ManageExternalBounces } from "@/core/ui/components/manage-external-bounces";
-import { copyWithHud, showFailure } from "@/core/ui/shared/toast";
+import { copyWithHud, errorMessage, showFailure } from "@/core/ui/shared/toast";
+import { listEmptyState } from "@/core/ui/shared/list-empty-state";
 
 const BOUNCES_SORT_STORAGE_KEY = "bounces-sort-option";
 const BOUNCES_GROUP_STORAGE_KEY = "bounces-group-option";
@@ -120,9 +122,21 @@ export function Bounces(props: {
     key: BOUNCES_GROUP_STORAGE_KEY,
   });
   const [reloadToken, setReloadToken] = useState(0);
+  // 项目文件夹读不到（外接盘没接、被挪走）的原因：列表为空时据此显示出错页面，而不是看起来像没有 bounce。
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   // 列表 = 默认 Bounces 文件夹 + 外部来源（去重、带来源标记、含不可用占位）。
   useEffect(() => {
+    setIsLoading(true);
+    // 先确认项目文件夹能读：读不到时 collectBounces 只会返回空列表，看起来像没有 bounce。
+    try {
+      fs.accessSync(props.projectPath);
+    } catch (error) {
+      setBounces([]);
+      setLoadError(errorMessage(error));
+      setIsLoading(false);
+      return;
+    }
     setBounces(
       collectBounces(
         projectBounceSources({
@@ -133,6 +147,7 @@ export function Bounces(props: {
         }),
       ),
     );
+    setLoadError(null);
     setIsLoading(false);
   }, [props.projectPath, props.projectName, folders, files, reloadToken]);
 
@@ -218,7 +233,13 @@ export function Bounces(props: {
 
   // 共享文件夹里配错的文件：标成不属于这个项目，退回 Unmatched Bounces。
   const handleNotThisProject = async (bounce: BounceWithSource) => {
-    await addExcludedSharedBounce(props.projectId, bounce.name);
+    try {
+      await addExcludedSharedBounce(props.projectId, bounce.name);
+    } catch (error) {
+      // 存失败时不改 exclusions、不刷新、不报成功。
+      await showFailure(strings.saveFailed, error);
+      return;
+    }
     const exclusions = getSharedBounceExclusions();
     setSharedBounceExclusions({
       ...exclusions,
@@ -286,116 +307,128 @@ export function Bounces(props: {
           sortOptionTitle(sortBy),
         );
 
+  const emptyState = listEmptyState(isLoading, bounces.length, loadError);
+
   return (
     <List
       isLoading={isLoading}
       navigationTitle={`${strings.browseBounces} — ${props.projectName}`}
       searchBarPlaceholder={strings.searchProjectBounces}
     >
-      {groups.length === 0 ? (
-        <List.EmptyView icon={Icon.Waveform} title={strings.noBounces} />
-      ) : (
-        groups.map((group) => (
-          <List.Section key={group.key} title={group.title} subtitle={group.subtitle}>
-            {group.items.map((b) => (
-              <List.Item
-                key={b.path}
-                title={splitExt(b.name).stem}
-                subtitle={splitExt(b.name).ext}
-                icon="bounce.png"
-                accessories={
-                  b.available
-                    ? [{ text: formatSize(b.size) }]
-                    : [{ tag: { value: strings.unavailable, color: Color.Red } }]
-                }
-                quickLook={b.available ? { path: b.path, name: b.name } : undefined}
-                actions={
-                  <ActionPanel>
-                    {b.available ? (
-                      <ActionPanel.Section>
-                        <Action.ToggleQuickLook />
-                        <Action.Open
-                          title={strings.openInDefaultApp}
-                          icon={Icon.AppWindow}
-                          target={b.path}
-                          shortcut={Keyboard.Shortcut.Common.Open}
-                        />
-                        {renderManageAction()}
-                        <ShowInFinderAction path={b.path} />
-                        <Action.Push
-                          title={strings.renameBounce}
-                          icon={Icon.Pencil}
-                          shortcut={Keyboard.Shortcut.Common.Edit}
-                          target={
-                            <RenameBounceForm
-                              current={splitExt(b.name).stem}
-                              onSubmit={(name) => handleRename(b, name)}
-                            />
-                          }
-                        />
-                        {b.source === "shared" && (
-                          <Action
-                            title={strings.notThisProject}
-                            icon={Icon.XMarkCircle}
-                            onAction={() => handleNotThisProject(b)}
+      {emptyState === "error" && (
+        <List.EmptyView
+          icon={{ source: Icon.ExclamationMark, tintColor: Color.Red }}
+          title={strings.loadBouncesFailed}
+          description={loadError ?? undefined}
+          actions={
+            <ActionPanel>
+              <Action title={strings.retry} icon={Icon.ArrowClockwise} onAction={() => setReloadToken((n) => n + 1)} />
+              <Action title={strings.openExtensionPreferences} icon={Icon.Gear} onAction={openExtensionPreferences} />
+            </ActionPanel>
+          }
+        />
+      )}
+      {emptyState === "empty" && <List.EmptyView icon={Icon.Waveform} title={strings.noBounces} />}
+      {groups.map((group) => (
+        <List.Section key={group.key} title={group.title} subtitle={group.subtitle}>
+          {group.items.map((b) => (
+            <List.Item
+              key={b.path}
+              title={splitExt(b.name).stem}
+              subtitle={splitExt(b.name).ext}
+              icon="bounce.png"
+              accessories={
+                b.available
+                  ? [{ text: formatSize(b.size) }]
+                  : [{ tag: { value: strings.unavailable, color: Color.Red } }]
+              }
+              quickLook={b.available ? { path: b.path, name: b.name } : undefined}
+              actions={
+                <ActionPanel>
+                  {b.available ? (
+                    <ActionPanel.Section>
+                      <Action.ToggleQuickLook />
+                      <Action.Open
+                        title={strings.openInDefaultApp}
+                        icon={Icon.AppWindow}
+                        target={b.path}
+                        shortcut={Keyboard.Shortcut.Common.Open}
+                      />
+                      {renderManageAction()}
+                      <ShowInFinderAction path={b.path} />
+                      <Action.Push
+                        title={strings.renameBounce}
+                        icon={Icon.Pencil}
+                        shortcut={Keyboard.Shortcut.Common.Edit}
+                        target={
+                          <RenameBounceForm
+                            current={splitExt(b.name).stem}
+                            onSubmit={(name) => handleRename(b, name)}
                           />
-                        )}
-                      </ActionPanel.Section>
-                    ) : (
-                      <ActionPanel.Section>
-                        {renderManageAction()}
+                        }
+                      />
+                      {b.source === "shared" && (
                         <Action
-                          title={strings.copyBouncePath}
-                          icon={Icon.CopyClipboard}
-                          shortcut={Keyboard.Shortcut.Common.CopyPath}
-                          onAction={() => void copyWithHud(b.path, strings.bouncePathCopied)}
+                          title={strings.notThisProject}
+                          icon={Icon.XMarkCircle}
+                          onAction={() => handleNotThisProject(b)}
                         />
-                      </ActionPanel.Section>
-                    )}
-                    {b.available && <CopyBounceSection name={b.name} path={b.path} onCopy={() => handleCopy(b)} />}
-                    <ActionPanel.Section title={strings.sectionArrange}>
-                      <BounceGroupSubmenu value={groupBy} onChange={setGroupBy} />
-                      <SortBySubmenu allowed={BOUNCES_SORT_OPTIONS} value={sortBy} onChange={setSortBy} />
+                      )}
                     </ActionPanel.Section>
-                    <ActionPanel.Section title={strings.sectionNavigate}>
+                  ) : (
+                    <ActionPanel.Section>
+                      {renderManageAction()}
                       <Action
-                        title={props.backTitle}
-                        icon={Icon.Compass}
-                        shortcut={{ modifiers: ["opt"], key: "return" }}
-                        onAction={pop}
+                        title={strings.copyBouncePath}
+                        icon={Icon.CopyClipboard}
+                        shortcut={Keyboard.Shortcut.Common.CopyPath}
+                        onAction={() => void copyWithHud(b.path, strings.bouncePathCopied)}
                       />
                     </ActionPanel.Section>
-                    {b.available ? (
+                  )}
+                  {b.available && <CopyBounceSection name={b.name} path={b.path} onCopy={() => handleCopy(b)} />}
+                  <ActionPanel.Section title={strings.sectionArrange}>
+                    <BounceGroupSubmenu value={groupBy} onChange={setGroupBy} />
+                    <SortBySubmenu allowed={BOUNCES_SORT_OPTIONS} value={sortBy} onChange={setSortBy} />
+                  </ActionPanel.Section>
+                  <ActionPanel.Section title={strings.sectionNavigate}>
+                    <Action
+                      title={props.backTitle}
+                      icon={Icon.Compass}
+                      shortcut={{ modifiers: ["opt"], key: "return" }}
+                      onAction={pop}
+                    />
+                  </ActionPanel.Section>
+                  {b.available ? (
+                    <ActionPanel.Section title={strings.sectionDangerZone}>
+                      <Action
+                        title={strings.moveToTrash}
+                        icon={Icon.Trash}
+                        style={Action.Style.Destructive}
+                        shortcut={Keyboard.Shortcut.Common.Remove}
+                        onAction={() => handleTrash(b)}
+                      />
+                    </ActionPanel.Section>
+                  ) : (
+                    b.source === "external" &&
+                    b.externalSource !== undefined && (
                       <ActionPanel.Section title={strings.sectionDangerZone}>
                         <Action
-                          title={strings.moveToTrash}
-                          icon={Icon.Trash}
+                          title={strings.removeExternalSource}
+                          icon={Icon.MinusCircle}
                           style={Action.Style.Destructive}
                           shortcut={Keyboard.Shortcut.Common.Remove}
-                          onAction={() => handleTrash(b)}
+                          onAction={() => removeSource(b.externalSource as string)}
                         />
                       </ActionPanel.Section>
-                    ) : (
-                      b.source === "external" &&
-                      b.externalSource !== undefined && (
-                        <ActionPanel.Section title={strings.sectionDangerZone}>
-                          <Action
-                            title={strings.removeExternalSource}
-                            icon={Icon.MinusCircle}
-                            style={Action.Style.Destructive}
-                            shortcut={Keyboard.Shortcut.Common.Remove}
-                            onAction={() => removeSource(b.externalSource as string)}
-                          />
-                        </ActionPanel.Section>
-                      )
-                    )}
-                  </ActionPanel>
-                }
-              />
-            ))}
-          </List.Section>
-        ))
-      )}
+                    )
+                  )}
+                </ActionPanel>
+              }
+            />
+          ))}
+        </List.Section>
+      ))}
     </List>
   );
 }

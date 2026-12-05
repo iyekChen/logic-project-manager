@@ -107,13 +107,9 @@ const COLOR_CHOICES: { label: string; value: Color }[] = [
   { label: "Secondary", value: Color.SecondaryText },
 ];
 
-// 读不到项目文件夹（外接盘未接等）时当作没有项目。
+// 读不到项目文件夹（外接盘未接等）时抛错：调用方决定是提示失败，还是当作没有项目。
 function loadProjectsSafely(): Project[] {
-  try {
-    return loadProjects(settings.projectsFolder).sort((a, b) => a.title.localeCompare(b.title));
-  } catch {
-    return [];
-  }
+  return loadProjects(settings.projectsFolder).sort((a, b) => a.title.localeCompare(b.title));
 }
 
 function hasTag(meta: ProjectMetadata | undefined, kind: ProjectTagKind, id: string): boolean {
@@ -139,7 +135,8 @@ function CategoryForm(props: {
   aliasesPlaceholder: string;
   showColor?: boolean;
   currentColor?: Color;
-  onSubmit: (name: string, aliases: string[], color?: Color) => Promise<void>;
+  /** 返回是否保存成功：失败时表单不关，保留输入。 */
+  onSubmit: (name: string, aliases: string[], color?: Color) => Promise<boolean>;
 }) {
   const { pop } = useNavigation();
   const [name, setName] = useState("");
@@ -160,8 +157,7 @@ function CategoryForm(props: {
                 await showToast({ style: Toast.Style.Failure, title: strings.invalidName });
                 return;
               }
-              await props.onSubmit(finalName, parseAliases(aliases), props.showColor ? color : undefined);
-              pop();
+              if (await props.onSubmit(finalName, parseAliases(aliases), props.showColor ? color : undefined)) pop();
             }}
           />
         </ActionPanel>
@@ -303,7 +299,7 @@ export default function Command() {
     void reload(kind);
   }, [kind]);
 
-  async function createOption(name: string, aliases: string[]) {
+  async function createOption(name: string, aliases: string[]): Promise<boolean> {
     const hasCustomOrder = options.some((option) => option.order !== undefined);
     const maxOrder = Math.max(0, ...options.map((option) => option.order ?? 0));
 
@@ -316,21 +312,27 @@ export default function Command() {
 
     if (options.some((o) => o.id === option.id)) {
       await showToast({ style: Toast.Style.Failure, title: strings.tagNameExists });
-      return;
+      return false;
     }
 
     const next = [...options, option];
-    await TAXONOMIES[kind].save(next);
+    try {
+      await TAXONOMIES[kind].save(next);
+    } catch (error) {
+      await showFailure(strings.saveFailed, error);
+      return false;
+    }
     setOptions(next);
     await showToast({ style: Toast.Style.Success, title: CREATED_LABELS[kind] });
+    return true;
   }
 
-  async function editOption(id: string, name: string, aliases: string[], color?: Color) {
+  async function editOption(id: string, name: string, aliases: string[], color?: Color): Promise<boolean> {
     // 不许改成另一个选项的名字：Role 按名字存，重名会把两边的曲目合在一起。
     const key = name.trim().toLowerCase();
     if (options.some((o) => o.id !== id && o.name.trim().toLowerCase() === key)) {
       await showToast({ style: Toast.Style.Failure, title: strings.tagNameExists });
-      return;
+      return false;
     }
     const existing = options.find((o) => o.id === id);
     const next = options.map((o) => {
@@ -339,12 +341,18 @@ export default function Command() {
       const nextAliases = aliases.length > 0 ? aliases : undefined;
       return kind === "stage" ? { ...o, name, color, aliases: nextAliases } : { ...o, name, aliases: nextAliases };
     });
-    await TAXONOMIES[kind].save(next);
-    setOptions(next);
-    if (kind === "role" && existing && existing.name !== name) {
-      await renameRoleEverywhere(existing.name, name);
+    try {
+      await TAXONOMIES[kind].save(next);
+      if (kind === "role" && existing && existing.name !== name) {
+        await renameRoleEverywhere(existing.name, name);
+      }
+    } catch (error) {
+      await showFailure(strings.saveFailed, error);
+      return false;
     }
+    setOptions(next);
     await showToast({ style: Toast.Style.Success, title: strings.infoUpdated });
+    return true;
   }
 
   // 删除前告诉用户有多少项目 / 曲目在用，免得以为只是删掉一个空选项。
@@ -354,7 +362,14 @@ export default function Command() {
       return count > 0 ? strings.deleteRoleInUse.replace("{count}", String(count)) : undefined;
     }
     const store = await getAllProjectMetadata();
-    const count = loadProjectsSafely().filter((p) => hasTag(store[p.id], kind, option.id)).length;
+    let projects: Project[];
+    try {
+      projects = loadProjectsSafely();
+    } catch {
+      // 读不到项目文件夹：确认框不写影响几个项目，不让删除流程报错。
+      return undefined;
+    }
+    const count = projects.filter((p) => hasTag(store[p.id], kind, option.id)).length;
     return count > 0 ? strings.deleteTagInUse.replace("{count}", String(count)) : undefined;
   }
 
@@ -369,7 +384,14 @@ export default function Command() {
     }
     const store = await getAllProjectMetadata();
     const ids = new Set(options.map((option) => option.id));
-    const count = loadProjectsSafely().filter((p) => {
+    let projects: Project[];
+    try {
+      projects = loadProjectsSafely();
+    } catch {
+      // 读不到项目文件夹：确认框不写影响几个项目，不让删除流程报错。
+      return undefined;
+    }
+    const count = projects.filter((p) => {
       const meta = store[p.id];
       return kind === "stage"
         ? meta?.stageId != null && ids.has(meta.stageId)
@@ -391,9 +413,14 @@ export default function Command() {
     }
 
     const next = options.filter((o) => o.id !== option.id);
-    await TAXONOMIES[kind].save(next);
+    try {
+      await TAXONOMIES[kind].save(next);
+      await clearTagEverywhere(kind, option);
+    } catch (error) {
+      await showFailure(strings.saveFailed, error);
+      return;
+    }
     setOptions(next);
-    await clearTagEverywhere(kind, option);
     await showToast({ style: Toast.Style.Success, title: DELETED_LABELS[kind] });
   }
 
@@ -429,17 +456,22 @@ export default function Command() {
     if (!confirmed) return;
 
     const previous = options;
-    await TAXONOMIES[kind].reset();
-    const next = await TAXONOMIES[kind].get();
-    setOptions(next);
+    try {
+      await TAXONOMIES[kind].reset();
+      const next = await TAXONOMIES[kind].get();
 
-    for (const old of previous) {
-      if (kind === "role") {
-        if (!next.some((o) => o.name === old.name)) await deleteRoleEverywhere(old.name);
-      } else if (!next.some((o) => o.id === old.id)) {
-        if (kind === "stage") await removeStageEverywhere(old.id);
-        else await removeGenreEverywhere(old.id);
+      for (const old of previous) {
+        if (kind === "role") {
+          if (!next.some((o) => o.name === old.name)) await deleteRoleEverywhere(old.name);
+        } else if (!next.some((o) => o.id === old.id)) {
+          if (kind === "stage") await removeStageEverywhere(old.id);
+          else await removeGenreEverywhere(old.id);
+        }
       }
+      setOptions(next);
+    } catch (error) {
+      await showFailure(strings.saveFailed, error);
+      return;
     }
     await showToast({ style: Toast.Style.Success, title: strings.resetToDefaults });
   }
@@ -450,7 +482,12 @@ export default function Command() {
     const [item] = next.splice(from, 1);
     next.splice(to, 0, item);
     const ordered = next.map((o, index) => ({ ...o, order: index + 1 }));
-    await TAXONOMIES[kind].save(ordered);
+    try {
+      await TAXONOMIES[kind].save(ordered);
+    } catch (error) {
+      await showFailure(strings.saveFailed, error);
+      return;
+    }
     setOptions(ordered);
   }
 

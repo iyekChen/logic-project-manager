@@ -255,6 +255,9 @@ export function EditInfo({
         // 把没迁完的数据和文档补齐（每一步都能重复执行）；同步成功前不会更新项目清单，所以每次加载都会重试。
         onSaved({ oldId: identity.id, newId: trimmedName, folderPath: newPath });
         await showFailure(strings.renameProjectFailed, error);
+        // 关掉表单，不 setIdentity：文件夹已经改名，没迁完的数据由 Finder 同步补齐。
+        // 表单留着再保存，会用新 id 先写标签，之后 Finder 同步的 renameProjectMetadata 会用旧 id 的数据整份覆盖新 id，用户刚存的标签就丢了。
+        pop();
         return;
       }
       docRenameResult = renameDocFiles(identity.title, trimmedName);

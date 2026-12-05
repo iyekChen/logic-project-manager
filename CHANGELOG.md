@@ -1,6 +1,6 @@
 # Logic Project Manager Changelog
 
-## [Error Handling Fixes] - {PR_MERGE_DATE}
+## [Error Handling and Loading Fixes] - {PR_MERGE_DATE}
 
 ### 🐞 Fixes
 
@@ -8,6 +8,14 @@
 - **Remove from Collection**: Fixed the project leaving the collection when removing it from the Tracklist failed
 - **Put Back from Trash**: Fixed notes and lyrics showing as restored when the Notes / Lyrics folder couldn't be found. They're restored once the folder is available
 - **Alternatives**: Fixed an unreadable project folder showing as an empty list. It now shows what went wrong, with Retry
+- **Manage Tags**: Fixed a failed save closing the form and reporting success. The form now stays open with your input, and the error is shown
+- **Collections**: Fixed a failed save closing the form and reporting success. The form now stays open with your input, and the error is shown
+- **Manage External Bounce**: Fixed a failed save closing the form and reporting success. The form now stays open with your input, and the error is shown
+- **Pin**: Fixed a failed save reporting success
+- **Clean Up Removed Projects**: Fixed a failed clean up reporting success. It now shows the error and lists what was already cleaned up
+- **Not This Project**: Fixed a failed save still moving the bounce to Unmatched Bounces
+- **Bounces**: Fixed an unreadable project folder showing as No Bounces Found. It now shows what went wrong, with Retry
+- **Edit Info**: Fixed the form staying open after a rename whose tags couldn't be moved, where saving again could overwrite the tags you just set
 
 ## [Initial Version] - 2026-11-30
 

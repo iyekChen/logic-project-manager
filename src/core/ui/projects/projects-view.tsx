@@ -208,7 +208,12 @@ export function ProjectsView() {
   }, []);
 
   const handlePinToggle = async (project: Project) => {
-    await setProjectPinned(project.id, !project.pinned);
+    try {
+      await setProjectPinned(project.id, !project.pinned);
+    } catch (error) {
+      await showFailure(strings.saveFailed, error);
+      return;
+    }
     await applyMetadata();
     await showToast({
       style: Toast.Style.Success,
@@ -217,7 +222,12 @@ export function ProjectsView() {
   };
 
   const handleMovePinnedProject = async (project: Project, direction: "up" | "down") => {
-    await movePinnedProject(project.id, direction);
+    try {
+      await movePinnedProject(project.id, direction);
+    } catch (error) {
+      await showFailure(strings.saveFailed, error);
+      return;
+    }
     await applyMetadata();
   };
 

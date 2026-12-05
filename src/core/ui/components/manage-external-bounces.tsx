@@ -80,14 +80,22 @@ export function ManageExternalBounces({
         setAliasError(error);
         return;
       }
-      await setBounceAliases(projectId, parseAliases(aliasText));
-      // 只写回还勾着的，before 保持原值。
-      await setPreviousBounceNames(
-        projectId,
-        previousNames.filter((previous) => selectedPreviousNames.includes(previous.name)),
-      );
     }
-    await setExternalBounces(projectId, folders, files);
+    // 存盘失败时表单不关、不报成功，保留输入。
+    try {
+      if (showAliases) {
+        await setBounceAliases(projectId, parseAliases(aliasText));
+        // 只写回还勾着的，before 保持原值。
+        await setPreviousBounceNames(
+          projectId,
+          previousNames.filter((previous) => selectedPreviousNames.includes(previous.name)),
+        );
+      }
+      await setExternalBounces(projectId, folders, files);
+    } catch (error) {
+      await showFailure(strings.saveFailed, error);
+      return;
+    }
     await showToast({ style: Toast.Style.Success, title: strings.externalBounceSaved });
     onSaved(folders, files);
     pop();
